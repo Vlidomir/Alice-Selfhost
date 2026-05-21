@@ -15,6 +15,8 @@ sealed class Controller
     private readonly string _serverErrLog;
     private readonly string _cloudflaredLog;
     private readonly string _cloudflaredErrLog;
+    private readonly string _cloudflaredDir;
+    private readonly string _cloudflaredTokenFile;
 
     public Controller()
     {
@@ -24,6 +26,8 @@ sealed class Controller
         _serverErrLog = Path.Combine(_root, "server.err.log");
         _cloudflaredLog = Path.Combine(_root, "cloudflared.log");
         _cloudflaredErrLog = Path.Combine(_root, "cloudflared.err.log");
+        _cloudflaredDir = Path.Combine(_root, ".cloudflared");
+        _cloudflaredTokenFile = Path.Combine(_cloudflaredDir, "tunnel-token.txt");
     }
 
     public async Task RunAsync()
@@ -47,6 +51,7 @@ sealed class Controller
             Console.WriteLine("9. Print webhook URL");
             Console.WriteLine("10. Set inline timeout");
             Console.WriteLine("11. Start WSL Home Assistant");
+            Console.WriteLine("12. Set Cloudflare mode (quick/named)");
             Console.WriteLine("0. Exit");
             Console.WriteLine();
             Console.Write("Choose: ");
@@ -105,6 +110,10 @@ sealed class Controller
                     await StartWslHomeAssistantAsync();
                     Pause("WSL Home Assistant start requested.");
                     break;
+                case "12":
+                    SetCloudflareMode();
+                    Pause("Cloudflare mode updated.");
+                    break;
                 case "0":
                     return;
             }
@@ -118,6 +127,7 @@ sealed class Controller
         Console.WriteLine();
         Console.WriteLine($"Node server: {(FindServerProcesses().Any() ? "running" : "stopped")}");
         Console.WriteLine($"Cloudflare:  {(FindCloudflaredProcesses().Any() ? "running" : "stopped")}");
+        Console.WriteLine($"Tunnel mode: {GetTunnelMode()}");
         Console.WriteLine($"Mode:        {GetEnv("YANDEX_REPLY_MODE") ?? "background"}");
         Console.WriteLine($"Timeout:     {GetEnv("YANDEX_INLINE_TIMEOUT_MS") ?? "3800"} ms");
         Console.WriteLine($"Provider:    {GetEnv("AI_PROVIDER") ?? "mock"}");
@@ -159,13 +169,34 @@ sealed class Controller
         if (!FindCloudflaredProcesses().Any())
         {
             var cloudflared = FindCloudflaredPath();
-            StartProcess(
-                cloudflared,
-                "tunnel --url http://127.0.0.1:3030 --no-autoupdate",
-                _root,
-                _cloudflaredLog,
-                _cloudflaredErrLog);
-            Console.WriteLine("Cloudflare tunnel started.");
+            try
+            {
+                if (GetTunnelMode() == "named")
+                {
+                    EnsureNamedTunnelTokenFile();
+                    StartProcess(
+                        cloudflared,
+                        $"tunnel run --token-file \"{_cloudflaredTokenFile}\" --no-autoupdate",
+                        _root,
+                        _cloudflaredLog,
+                        _cloudflaredErrLog);
+                    Console.WriteLine("Cloudflare named tunnel started.");
+                }
+                else
+                {
+                    StartProcess(
+                        cloudflared,
+                        "tunnel --url http://127.0.0.1:3030 --no-autoupdate",
+                        _root,
+                        _cloudflaredLog,
+                        _cloudflaredErrLog);
+                    Console.WriteLine("Cloudflare quick tunnel started.");
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Cloudflare tunnel was not started: {ex.Message}");
+            }
         }
         else
         {
@@ -314,6 +345,23 @@ sealed class Controller
         Console.WriteLine($"YANDEX_INLINE_TIMEOUT_MS={timeoutMs}");
     }
 
+    private void SetCloudflareMode()
+    {
+        Console.Write("Cloudflare mode (quick/named): ");
+        var value = (Console.ReadLine() ?? "").Trim().ToLowerInvariant();
+        if (value is not ("quick" or "named"))
+        {
+            Console.WriteLine("Invalid mode. Use quick or named.");
+            return;
+        }
+
+        SetEnv("CLOUDFLARE_TUNNEL_MODE", value);
+        if (value == "named")
+        {
+            Console.WriteLine("Named mode selected. Make sure .env contains CLOUDFLARE_TUNNEL_TOKEN and CLOUDFLARE_TUNNEL_HOSTNAME.");
+        }
+    }
+
     private string? GetWebhookUrl()
     {
         var tunnel = GetTunnelUrl();
@@ -330,6 +378,15 @@ sealed class Controller
 
     private string? GetTunnelUrl()
     {
+        if (GetTunnelMode() == "named")
+        {
+            var hostname = GetEnv("CLOUDFLARE_TUNNEL_HOSTNAME");
+            if (!string.IsNullOrWhiteSpace(hostname))
+            {
+                return $"https://{hostname.Trim()}";
+            }
+        }
+
         foreach (var file in new[] { _cloudflaredErrLog, _cloudflaredLog })
         {
             if (!File.Exists(file))
@@ -401,7 +458,12 @@ sealed class Controller
 
     private IEnumerable<Process> FindCloudflaredProcesses() =>
         Process.GetProcessesByName("cloudflared")
-            .Where(p => TryGetCommandLine(p).Contains("tunnel --url http://127.0.0.1:3030", StringComparison.OrdinalIgnoreCase));
+            .Where(p =>
+            {
+                var commandLine = TryGetCommandLine(p);
+                return commandLine.Contains("tunnel --url http://127.0.0.1:3030", StringComparison.OrdinalIgnoreCase) ||
+                       commandLine.Contains(_cloudflaredTokenFile, StringComparison.OrdinalIgnoreCase);
+            });
 
     private static string TryGetCommandLine(Process process)
     {
@@ -458,6 +520,24 @@ sealed class Controller
         {
             File.Copy(Path.Combine(_root, ".env.example"), _envPath);
         }
+    }
+
+    private string GetTunnelMode()
+    {
+        var mode = (GetEnv("CLOUDFLARE_TUNNEL_MODE") ?? "quick").Trim().ToLowerInvariant();
+        return mode == "named" ? "named" : "quick";
+    }
+
+    private void EnsureNamedTunnelTokenFile()
+    {
+        var token = GetEnv("CLOUDFLARE_TUNNEL_TOKEN");
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            throw new InvalidOperationException("CLOUDFLARE_TUNNEL_TOKEN is empty. Add the tunnel token to .env first.");
+        }
+
+        Directory.CreateDirectory(_cloudflaredDir);
+        File.WriteAllText(_cloudflaredTokenFile, token.Trim(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
     }
 
     private static string FindCloudflaredPath()

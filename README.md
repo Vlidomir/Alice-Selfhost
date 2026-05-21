@@ -58,6 +58,9 @@ Copy-Item .env.example .env
 
 ```env
 PORT=3030
+CLOUDFLARE_TUNNEL_MODE=named
+CLOUDFLARE_TUNNEL_HOSTNAME=alice.example.com
+CLOUDFLARE_TUNNEL_TOKEN=your_cloudflare_tunnel_token
 AI_PROVIDER=groq
 GROQ_API_KEY=gsk_your_key_here
 GROQ_MODEL=llama-3.1-8b-instant
@@ -83,7 +86,33 @@ Invoke-WebRequest http://127.0.0.1:3030/health -UseBasicParsing
 
 ## HTTPS webhook для Алисы
 
-Яндекс Диалоги требуют публичный HTTPS URL. Один из простых вариантов - Cloudflare quick tunnel:
+Яндекс Диалоги требуют публичный HTTPS URL. Для постоянного адреса лучше использовать Cloudflare named tunnel в remotely-managed режиме.
+
+### Рекомендуемый вариант: named tunnel
+
+1. Зарегистрируйтесь в Cloudflare Zero Trust и откройте `Networking -> Tunnels`.
+2. Создайте tunnel для этого проекта.
+3. Добавьте public hostname, который будет смотреть на `http://127.0.0.1:3030`.
+4. В `Add a replica` скопируйте tunnel token.
+5. Запишите в `.env`:
+
+```env
+CLOUDFLARE_TUNNEL_MODE=named
+CLOUDFLARE_TUNNEL_HOSTNAME=alice.example.com
+CLOUDFLARE_TUNNEL_TOKEN=your_cloudflare_tunnel_token
+```
+
+После этого контроллер и ручной запуск будут использовать постоянный адрес:
+
+```text
+https://alice.example.com/yandex-webhook?token=replace_with_random_secret
+```
+
+Токен tunnel нельзя коммитить в Git.
+
+### Запасной вариант: quick tunnel
+
+Если named tunnel еще не настроен, можно временно поднять quick tunnel:
 
 ```powershell
 cloudflared tunnel --url http://127.0.0.1:3030 --no-autoupdate
@@ -294,6 +323,7 @@ dotnet publish .\controller\AliceSelfhostControl.csproj -c Release -r win-x64 --
 - останавливать процессы;
 - переключать ответы через Станцию/ПК;
 - менять inline timeout;
+- переключать режим Cloudflare `quick/named`;
 - показывать webhook URL;
 - тестировать публичный webhook.
 
