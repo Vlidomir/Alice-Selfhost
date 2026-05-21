@@ -1,0 +1,52 @@
+{
+  "commands": [
+    {
+      "id": "movie_mode",
+      "name": "режим кино",
+      "aliases": [
+        "включи режим кино",
+        "кинорежим",
+        "сделай кино"
+      ],
+      "service": "script.turn_on",
+      "target": {
+        "entity_id": "script.movie_mode"
+      },
+      "successText": "Включаю режим кино."
+    },
+    {
+      "id": "android_home",
+      "name": "домой на приставке",
+      "aliases": [
+        "нажми домой на приставке",
+        "главный экран приставки",
+        "домой на телевизоре"
+      ],
+      "service": "androidtv.adb_command",
+      "target": {
+        "entity_id": "media_player.android_tv"
+      },
+      "data": {
+        "command": "HOME"
+      },
+      "successText": "Открываю главный экран приставки."
+    },
+    {
+      "id": "open_youtube",
+      "name": "открой ютуб",
+      "aliases": [
+        "запусти ютуб",
+        "открой youtube",
+        "включи ютуб на приставке"
+      ],
+      "service": "androidtv.adb_command",
+      "target": {
+        "entity_id": "media_player.android_tv"
+      },
+      "data": {
+        "command": "am start -a android.intent.action.VIEW -d https://www.youtube.com"
+      },
+      "successText": "Открываю YouTube."
+    }
+  ]
+}

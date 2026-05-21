@@ -1,0 +1,9 @@
+node_modules/
+.env
+*.log
+controller/bin/
+controller/obj/
+controller/publish/
+home-assistant/config/
+smart-home.commands.json
+*.local.json

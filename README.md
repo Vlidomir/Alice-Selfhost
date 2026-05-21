@@ -1,0 +1,348 @@
+# Alice Selfhost
+
+Alice Selfhost - локальный голосовой мост между приватным навыком Алисы, LLM-провайдером и локальными действиями вроде Home Assistant. Станция используется как микрофон и, в inline-режиме, как колонка для ответа. Вся логика живет на вашей машине.
+
+## Что умеет
+
+- Принимать запросы из навыка Яндекс Диалогов через HTTPS webhook.
+- Отвечать через Groq, OpenRouter, OpenAI, Ollama или mock-режим.
+- Возвращать ответ прямо в навык Алисы или озвучивать его на ПК.
+- Управлять Home Assistant через безопасный whitelist команд.
+- Запускаться и переключаться через Windows `.exe`-контроллер.
+- Работать с Home Assistant в Docker внутри WSL.
+
+## Стек
+
+- Node.js 24+ и Express - основной webhook/API сервер.
+- Yandex Dialogs / Alice Skill - голосовой вход и TTS на колонке.
+- Groq/OpenRouter/OpenAI/Ollama - LLM-провайдеры.
+- Windows SAPI - локальная озвучка через колонки ПК.
+- Home Assistant - слой управления умным домом.
+- Docker Engine в WSL2 - запуск Home Assistant.
+- .NET 10 - консольный Windows-контроллер `AliceSelfhostControl.exe`.
+- Cloudflare Tunnel - публичный HTTPS endpoint для Яндекс Диалогов.
+
+## Архитектура
+
+```text
+Яндекс Станция
+  -> Алиса распознает речь
+  -> приватный навык Яндекс Диалогов
+  -> Cloudflare HTTPS tunnel
+  -> локальный Node webhook
+  -> whitelist Home Assistant команд или LLM
+  -> ответ обратно в навык / звук на ПК
+```
+
+Home Assistant команды выполняются до обращения к LLM. Это сделано специально: модель не получает произвольный доступ к дому, а только может попасть в заранее описанные команды.
+
+## Установка
+
+### 1. Node.js
+
+Поставьте Node.js 24+ и зависимости:
+
+```powershell
+npm install
+```
+
+### 2. Настройки окружения
+
+Создайте `.env`:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Минимальная конфигурация для Groq:
+
+```env
+PORT=3030
+AI_PROVIDER=groq
+GROQ_API_KEY=gsk_your_key_here
+GROQ_MODEL=llama-3.1-8b-instant
+YANDEX_REPLY_MODE=inline
+YANDEX_INLINE_TIMEOUT_MS=7600
+SPEAK_INLINE_RESPONSES=false
+WEBHOOK_TOKEN=replace_with_random_secret
+```
+
+`.env` не должен попадать в Git.
+
+### 3. Запуск сервера
+
+```powershell
+npm start
+```
+
+Проверка:
+
+```powershell
+Invoke-WebRequest http://127.0.0.1:3030/health -UseBasicParsing
+```
+
+## HTTPS webhook для Алисы
+
+Яндекс Диалоги требуют публичный HTTPS URL. Один из простых вариантов - Cloudflare quick tunnel:
+
+```powershell
+cloudflared tunnel --url http://127.0.0.1:3030 --no-autoupdate
+```
+
+Cloudflare покажет URL вида:
+
+```text
+https://example.trycloudflare.com
+```
+
+Webhook для навыка:
+
+```text
+https://example.trycloudflare.com/yandex-webhook?token=replace_with_random_secret
+```
+
+Токен в URL должен совпадать с `WEBHOOK_TOKEN` в `.env`.
+
+## Настройка навыка Алисы
+
+1. Создайте навык в [Яндекс Диалогах](https://dialogs.yandex.ru/developer/).
+2. Тип доступа: приватный.
+3. Backend: webhook.
+4. URL backend: публичный Cloudflare URL из предыдущего раздела.
+5. Добавьте русское активационное имя, например `личный терминал`.
+6. Отправьте приватный навык на публикацию/автомодерацию.
+7. Запуск с колонки:
+
+```text
+Алиса, запусти навык личный терминал
+```
+
+## Режимы ответа
+
+Ответ через Яндекс Станцию:
+
+```env
+YANDEX_REPLY_MODE=inline
+YANDEX_INLINE_TIMEOUT_MS=7600
+SPEAK_INLINE_RESPONSES=false
+```
+
+Ответ через колонки ПК:
+
+```env
+YANDEX_REPLY_MODE=background
+SPEAK_ENABLED=true
+```
+
+В inline-режиме сервер ждет LLM до таймаута. Если модель не успела, навык возвращает короткую fallback-фразу.
+
+## Провайдеры LLM
+
+### Groq
+
+```env
+AI_PROVIDER=groq
+GROQ_API_KEY=gsk_your_key_here
+GROQ_MODEL=llama-3.1-8b-instant
+```
+
+### OpenRouter
+
+```env
+AI_PROVIDER=openrouter
+OPENROUTER_API_KEY=sk-or-your-key
+OPENROUTER_MODEL=openrouter/free
+```
+
+OpenRouter free tier может быть нестабилен и уходить в rate limit.
+
+### OpenAI
+
+```env
+AI_PROVIDER=openai
+OPENAI_API_KEY=sk-your-key
+OPENAI_MODEL=gpt-4.1-mini
+```
+
+Подписка ChatGPT не является API-бюджетом.
+
+### Ollama
+
+```env
+AI_PROVIDER=ollama
+OLLAMA_BASE_URL=http://127.0.0.1:11434
+OLLAMA_MODEL=llama3.1
+```
+
+## Home Assistant
+
+Home Assistant запускается в WSL Docker Engine. Docker Desktop не обязателен.
+
+### Запуск WSL keepalive
+
+WSL может засыпать, если нет активного процесса. Держите keepalive:
+
+```powershell
+Start-Process wsl.exe -ArgumentList '-d','Ubuntu','--exec','sleep','999999' -WindowStyle Hidden
+```
+
+### Запуск Home Assistant
+
+```powershell
+wsl -d Ubuntu -- sh -lc "mkdir -p ~/alice-home-assistant/config && docker run -d --name home-assistant --restart unless-stopped --privileged -p 8123:8123 -e TZ=Asia/Yekaterinburg -v ~/alice-home-assistant/config:/config ghcr.io/home-assistant/home-assistant:stable"
+```
+
+После запуска откройте:
+
+```text
+http://127.0.0.1:8123
+```
+
+Создайте пользователя, затем long-lived token:
+
+```text
+Profile -> Security -> Long-Lived Access Tokens
+```
+
+Добавьте в `.env`:
+
+```env
+SMART_HOME_ENABLED=true
+HOME_ASSISTANT_URL=http://127.0.0.1:8123
+HOME_ASSISTANT_TOKEN=your_long_lived_token
+SMART_HOME_COMMANDS_PATH=smart-home.commands.json
+```
+
+## Команды умного дома
+
+Скопируйте пример:
+
+```powershell
+Copy-Item smart-home.commands.example.json smart-home.commands.json
+```
+
+Отредактируйте `entity_id` под свои сущности Home Assistant.
+
+Пример команды:
+
+```json
+{
+  "id": "movie_mode",
+  "name": "режим кино",
+  "aliases": ["включи режим кино", "кинорежим"],
+  "service": "script.turn_on",
+  "target": {
+    "entity_id": "script.movie_mode"
+  },
+  "successText": "Включаю режим кино."
+}
+```
+
+Проверить список команд:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:3030/api/home/commands
+```
+
+Запустить команду вручную:
+
+```powershell
+Invoke-RestMethod -Method Post http://127.0.0.1:3030/api/home/run/movie_mode
+```
+
+## Android TV / приставка
+
+Рекомендуемый путь - подключить приставку к Home Assistant через Android TV / ADB integration, затем вызывать действия через whitelist.
+
+Пример команды для главного экрана:
+
+```json
+{
+  "id": "android_home",
+  "name": "домой на приставке",
+  "aliases": ["нажми домой на приставке", "главный экран приставки"],
+  "service": "androidtv.adb_command",
+  "target": {
+    "entity_id": "media_player.android_tv"
+  },
+  "data": {
+    "command": "HOME"
+  },
+  "successText": "Открываю главный экран приставки."
+}
+```
+
+## Windows-контроллер
+
+Контроллер находится в `controller/`.
+
+Сборка:
+
+```powershell
+dotnet publish .\controller\AliceSelfhostControl.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o .\controller\publish
+```
+
+Запуск:
+
+```powershell
+.\controller\publish\AliceSelfhostControl.exe
+```
+
+Меню умеет:
+
+- запускать Node, Cloudflare и WSL Home Assistant;
+- останавливать процессы;
+- переключать ответы через Станцию/ПК;
+- менять inline timeout;
+- показывать webhook URL;
+- тестировать публичный webhook.
+
+## Безопасность
+
+В репозиторий не должны попадать:
+
+- `.env`
+- `smart-home.commands.json`
+- `home-assistant/config`
+- `*.log`
+- API keys, webhook tokens, Home Assistant tokens
+- локальные IP, если они раскрывают вашу сеть
+
+Публичными являются только шаблоны:
+
+- `.env.example`
+- `smart-home.commands.example.json`
+- `compose.home-assistant.yml`
+
+## Быстрая диагностика
+
+Проверить Node:
+
+```powershell
+Invoke-WebRequest http://127.0.0.1:3030/health -UseBasicParsing
+```
+
+Проверить Home Assistant:
+
+```powershell
+Invoke-WebRequest http://127.0.0.1:8123 -UseBasicParsing
+```
+
+Проверить контейнеры в WSL:
+
+```powershell
+wsl -d Ubuntu -- sh -lc "docker ps"
+```
+
+Проверить webhook:
+
+```powershell
+npm run test:webhook
+```
+
+## Дальнейший план
+
+- Довести Home Assistant интеграции и реальные `entity_id`.
+- Добавить Android TV сценарии.
+- Подключить OpenClaw как агентный слой поверх whitelist-команд.
+- Сделать более удобный UI/контроллер для конфигурации.
