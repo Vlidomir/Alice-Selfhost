@@ -8,6 +8,7 @@ Alice Selfhost - локальный голосовой мост между пр�
 - Отвечать через Groq, OpenRouter, OpenAI, Ollama или mock-режим.
 - Возвращать ответ прямо в навык Алисы или озвучивать его на ПК.
 - Управлять Home Assistant через безопасный whitelist команд.
+- Выполнять параметризованные команды для Android TV, например поиск на YouTube, Кинопоиске и Яндекс Музыке.
 - Запускаться и переключаться через Windows `.exe`-контроллер.
 - Работать с Home Assistant в Docker внутри WSL.
 
@@ -35,6 +36,11 @@ Alice Selfhost - локальный голосовой мост между пр�
 ```
 
 Home Assistant команды выполняются до обращения к LLM. Это сделано специально: модель не получает произвольный доступ к дому, а только может попасть в заранее описанные команды.
+
+## Документация
+
+- Основная настройка и повседневная эксплуатация: этот `README`.
+- Подробный named tunnel гайд: [docs/CLOUDFLARE_TUNNEL_RU.md](</C:/Users/fackt/Documents/open claw alice/docs/CLOUDFLARE_TUNNEL_RU.md>).
 
 ## Установка
 
@@ -88,9 +94,12 @@ Invoke-WebRequest http://127.0.0.1:3030/health -UseBasicParsing
 
 Яндекс Диалоги требуют публичный HTTPS URL. Для постоянного адреса лучше использовать Cloudflare named tunnel в remotely-managed режиме.
 
+Коротко: в webhook навыка идет `WEBHOOK_TOKEN`, а не `CLOUDFLARE_TUNNEL_TOKEN`.
+Полный пошаговый сценарий с доменом, nameserver'ами и route вынесен в [docs/CLOUDFLARE_TUNNEL_RU.md](</C:/Users/fackt/Documents/open claw alice/docs/CLOUDFLARE_TUNNEL_RU.md>).
+
 ### Рекомендуемый вариант: named tunnel
 
-1. Зарегистрируйтесь в Cloudflare Zero Trust и откройте `Networking -> Tunnels`.
+1. Откройте Cloudflare Dashboard и перейдите в `Networking -> Tunnels`.
 2. Создайте tunnel для этого проекта.
 3. Добавьте public hostname, который будет смотреть на `http://127.0.0.1:3030`.
 4. В `Add a replica` скопируйте tunnel token.
@@ -279,6 +288,37 @@ Invoke-RestMethod http://127.0.0.1:3030/api/home/commands
 Invoke-RestMethod -Method Post http://127.0.0.1:3030/api/home/run/movie_mode
 ```
 
+### Шаблонные команды с параметрами
+
+`smart-home.commands.json` поддерживает не только фиксированные `aliases`, но и шаблоны `patterns`.
+
+Пример:
+
+```json
+{
+  "id": "search_youtube",
+  "name": "поиск на ютубе",
+  "patterns": [
+    "найди на ютубе {query}",
+    "найди в ютубе {query}"
+  ],
+  "service": "androidtv.adb_command",
+  "target": {
+    "entity_id": "media_player.android_tv"
+  },
+  "data": {
+    "command": "am start -a android.intent.action.VIEW -d https://www.youtube.com/results?search_query={query|urlencode}"
+  },
+  "successText": "Ищу на YouTube: {query}."
+}
+```
+
+Поддерживаемые подстановки:
+
+- `{query}` - вставляет текст как есть;
+- `{query|urlencode}` - вставляет URL-безопасную строку;
+- `{query|lower}` - вставляет текст в нижнем регистре.
+
 ## Android TV / приставка
 
 Рекомендуемый путь - подключить приставку к Home Assistant через Android TV / ADB integration, затем вызывать действия через whitelist.
@@ -300,6 +340,41 @@ Invoke-RestMethod -Method Post http://127.0.0.1:3030/api/home/run/movie_mode
   "successText": "Открываю главный экран приставки."
 }
 ```
+
+### Подключение приставки к Home Assistant
+
+1. Подключите ПК и приставку к одному роутеру.
+2. Убедитесь, что на приставке доступен ADB по TCP/IP.
+3. В Home Assistant откройте `Настройки -> Устройства и службы -> Добавить интеграцию`.
+4. Найдите `Android Debug Bridge`.
+5. Введите IP приставки, обычно в формате `192.168.x.x:5555`.
+6. Подтвердите подключение на приставке, если система попросит.
+
+### Где взять `entity_id`
+
+В русской версии Home Assistant:
+
+1. `Настройки -> Устройства и службы`.
+2. Откройте устройство приставки.
+3. Пролистайте до блока `Сущности`.
+4. Откройте нужную сущность и скопируйте `Идентификатор сущности`.
+
+Обычно нужны:
+
+- `media_player.android_tv_...`
+- `remote.android_tv_...`
+
+### Готовые сценарии для приставки
+
+После подстановки реального `media_player.*` в `smart-home.commands.json` можно использовать:
+
+- `домой на приставке`
+- `назад на приставке`
+- `открой ютуб`
+- `плей пауза на приставке`
+- `найди на ютубе interstellar trailer`
+- `найди в яндекс музыке кино группа крови`
+- `найди на кинопоиске интерстеллар`
 
 ## Windows-контроллер
 

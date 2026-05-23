@@ -27,6 +27,7 @@ export async function listSmartHomeCommands() {
     id: command.id,
     name: command.name,
     aliases: command.aliases || [],
+    patterns: command.patterns || [],
     service: command.service,
     target: command.target || {},
     data: command.data || {}
@@ -51,10 +52,19 @@ async function findCommand(text) {
   }
 
   const commands = await loadCommands();
-  return commands.find(command => {
+  for (const command of commands) {
+    const rendered = tryMatchPattern(command, text);
+    if (rendered) {
+      return rendered;
+    }
+
     const aliases = [command.name, ...(command.aliases || [])].filter(Boolean);
-    return aliases.some(alias => normalizedText.includes(normalize(alias)));
-  }) || null;
+    if (aliases.some(alias => normalizedText.includes(normalize(alias)))) {
+      return command;
+    }
+  }
+
+  return null;
 }
 
 async function loadCommands() {
@@ -84,16 +94,20 @@ async function callHomeAssistant(command) {
     throw new Error(`Invalid Home Assistant service: ${command.service}`);
   }
 
+  const targetEntityId = command.target?.entity_id;
+  const body = {
+    ...(command.target && !shouldFlattenEntityId(domain) ? { target: command.target } : {}),
+    ...(targetEntityId && shouldFlattenEntityId(domain) ? { entity_id: targetEntityId } : {}),
+    ...(command.data || {})
+  };
+
   const response = await fetch(`${baseUrl}/api/services/${domain}/${service}`, {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${token}`,
       'Content-Type': 'application/json'
     },
-    body: JSON.stringify({
-      ...(command.target ? { target: command.target } : {}),
-      ...(command.data || {})
-    })
+    body: JSON.stringify(body)
   });
 
   if (!response.ok) {
@@ -102,13 +116,86 @@ async function callHomeAssistant(command) {
   }
 }
 
+function shouldFlattenEntityId(domain) {
+  return domain === 'androidtv' || domain === 'media_player';
+}
+
+function tryMatchPattern(command, text) {
+  for (const pattern of command.patterns || []) {
+    const variables = extractPatternVariables(pattern, text);
+    if (variables) {
+      return renderValue(command, variables);
+    }
+  }
+
+  return null;
+}
+
+function extractPatternVariables(pattern, text) {
+  const compactText = compactSpaces(text);
+  const source = escapeRegExp(compactSpaces(pattern))
+    .replace(/\\\{([a-zA-Z0-9_]+)\\\}/g, (_, name) => `(?<${name}>.+?)`)
+    .replace(/\s+/g, '\\s+');
+  const match = compactText.match(new RegExp(`^${source}$`, 'iu'));
+  if (!match?.groups) {
+    return null;
+  }
+
+  const variables = {};
+  for (const [name, value] of Object.entries(match.groups)) {
+    variables[name] = compactSpaces(value);
+  }
+
+  return variables;
+}
+
+function renderValue(value, variables) {
+  if (typeof value === 'string') {
+    return value.replace(/\{([a-zA-Z0-9_]+)(?:\|([a-zA-Z0-9_]+))?\}/g, (_, name, filter) => {
+      const raw = variables[name] ?? '';
+      return applyFilter(raw, filter);
+    });
+  }
+
+  if (Array.isArray(value)) {
+    return value.map(item => renderValue(item, variables));
+  }
+
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, nestedValue]) => [key, renderValue(nestedValue, variables)])
+    );
+  }
+
+  return value;
+}
+
+function applyFilter(value, filter) {
+  switch (filter) {
+    case 'urlencode':
+      return encodeURIComponent(value);
+    case 'lower':
+      return value.toLowerCase();
+    default:
+      return value;
+  }
+}
+
 function normalize(text) {
-  return String(text || '')
+  return compactSpaces(String(text || '')
     .toLowerCase()
     .replace(/ё/g, 'е')
-    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' '));
+}
+
+function compactSpaces(text) {
+  return String(text || '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function ru(encoded) {

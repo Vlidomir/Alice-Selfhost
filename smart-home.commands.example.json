@@ -32,6 +32,23 @@
       "successText": "Открываю главный экран приставки."
     },
     {
+      "id": "android_back",
+      "name": "назад на приставке",
+      "aliases": [
+        "нажми назад на приставке",
+        "шаг назад на приставке",
+        "назад на телевизоре"
+      ],
+      "service": "androidtv.adb_command",
+      "target": {
+        "entity_id": "media_player.android_tv"
+      },
+      "data": {
+        "command": "BACK"
+      },
+      "successText": "Нажимаю назад."
+    },
+    {
       "id": "open_youtube",
       "name": "открой ютуб",
       "aliases": [
@@ -47,6 +64,74 @@
         "command": "am start -a android.intent.action.VIEW -d https://www.youtube.com"
       },
       "successText": "Открываю YouTube."
+    },
+    {
+      "id": "search_youtube",
+      "name": "поиск на ютубе",
+      "patterns": [
+        "найди на ютубе {query}",
+        "найди в ютубе {query}",
+        "найди на youtube {query}"
+      ],
+      "service": "androidtv.adb_command",
+      "target": {
+        "entity_id": "media_player.android_tv"
+      },
+      "data": {
+        "command": "am start -a android.intent.action.VIEW -d https://www.youtube.com/results?search_query={query|urlencode}"
+      },
+      "successText": "Ищу на YouTube: {query}."
+    },
+    {
+      "id": "search_yandex_music",
+      "name": "поиск в яндекс музыке",
+      "patterns": [
+        "найди в яндекс музыке {query}",
+        "включи в яндекс музыке {query}",
+        "найди в yandex music {query}"
+      ],
+      "service": "androidtv.adb_command",
+      "target": {
+        "entity_id": "media_player.android_tv"
+      },
+      "data": {
+        "command": "am start -a android.intent.action.VIEW -d https://music.yandex.ru/search?text={query|urlencode}"
+      },
+      "successText": "Ищу в Яндекс Музыке: {query}."
+    },
+    {
+      "id": "search_kinopoisk",
+      "name": "поиск на кинопоиске",
+      "patterns": [
+        "найди на кинопоиске {query}",
+        "открой на кинопоиске {query}",
+        "найди в кинопоиске {query}"
+      ],
+      "service": "androidtv.adb_command",
+      "target": {
+        "entity_id": "media_player.android_tv"
+      },
+      "data": {
+        "command": "am start -a android.intent.action.VIEW -d https://www.kinopoisk.ru/index.php?kp_query={query|urlencode}"
+      },
+      "successText": "Ищу на Кинопоиске: {query}."
+    },
+    {
+      "id": "tv_play_pause",
+      "name": "плей пауза на приставке",
+      "aliases": [
+        "плей пауза на телевизоре",
+        "переключи паузу на приставке",
+        "продолжи или поставь на паузу приставку"
+      ],
+      "service": "androidtv.adb_command",
+      "target": {
+        "entity_id": "media_player.android_tv"
+      },
+      "data": {
+        "command": "KEYCODE_MEDIA_PLAY_PAUSE"
+      },
+      "successText": "Переключаю воспроизведение."
     }
   ]
 }
