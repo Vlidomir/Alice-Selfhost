@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import { askAssistant } from './services/assistant.js';
+import { maybeRouteSmartHomeIntent, warmIntentRouter } from './services/intentRouter.js';
 import { speak } from './services/speaker.js';
 import { handleSmartHomeIntent, listSmartHomeCommands, runSmartHomeCommand } from './services/smartHome.js';
 import { extractYandexText, isNewSession, yandexImmediateResponse } from './services/yandex.js';
@@ -16,7 +17,9 @@ app.get('/health', (req, res) => {
     provider: process.env.AI_PROVIDER || 'mock',
     speakEnabled: process.env.SPEAK_ENABLED !== 'false',
     yandexReplyMode: process.env.YANDEX_REPLY_MODE || 'background',
-    smartHomeEnabled: process.env.SMART_HOME_ENABLED === 'true'
+    smartHomeEnabled: process.env.SMART_HOME_ENABLED === 'true',
+    intentRouterEnabled: process.env.INTENT_ROUTER_ENABLED === 'true',
+    intentRouterModel: process.env.INTENT_ROUTER_OLLAMA_MODEL || 'gemma4:e4b'
   });
 });
 
@@ -80,7 +83,9 @@ app.post('/api/ask', async (req, res) => {
   try {
     const smartHome = await trySmartHome(text, 'api-ask');
     const answer = smartHome.handled ? smartHome.answer : await askAssistant(text);
-    await speak(answer);
+    if (answer) {
+      await speak(answer);
+    }
 
     res.json({ answer });
   } catch (error) {
@@ -111,6 +116,11 @@ app.post('/api/home/run/:id', async (req, res) => {
 app.listen(port, () => {
   console.log(`Open Claw Alice MVP is listening on http://127.0.0.1:${port}`);
   console.log(`Yandex webhook path: http://127.0.0.1:${port}/yandex-webhook`);
+  if (process.env.INTENT_ROUTER_ENABLED === 'true') {
+    void warmIntentRouter()
+      .then(() => console.log('[intent] warmup ready'))
+      .catch(error => console.warn('[intent] warmup failed', error.message || error));
+  }
 });
 
 async function handleInBackground(text, sessionId) {
@@ -126,11 +136,11 @@ async function handleInBackground(text, sessionId) {
 
 async function trySmartHome(text, sessionId) {
   try {
-    const result = await handleSmartHomeIntent(text);
-    if (result.handled) {
-      console.log(`[home:${sessionId}] ${result.answer}`);
+    const directResult = await handleSmartHomeIntent(text);
+    if (directResult.handled) {
+      console.log(`[home:${sessionId}] direct ${directResult.answer || '(silent)'}`);
+      return directResult;
     }
-    return result;
   } catch (error) {
     console.error(`[home:${sessionId}] failed`, error);
     return {
@@ -138,6 +148,63 @@ async function trySmartHome(text, sessionId) {
       answer: phrases.homeError
     };
   }
+
+  let intentDecision;
+  try {
+    intentDecision = await maybeRouteSmartHomeIntent(text);
+  } catch (error) {
+    console.warn(`[intent:${sessionId}] failed`, error.message || error);
+    return {
+      handled: true,
+      answer: phrases.homeClarify
+    };
+  }
+
+  if (!intentDecision.used) {
+    return { handled: false };
+  }
+
+  console.log(
+    `[intent:${sessionId}] ${intentDecision.route} gate=${intentDecision.gate?.reason || 'none'} ` +
+    `${intentDecision.elapsedMs || 0}ms ${intentDecision.normalizedText || intentDecision.clarification || '(empty)'}`
+  );
+
+  if (intentDecision.route === 'chat') {
+    return { handled: false };
+  }
+
+  if (intentDecision.route === 'unclear') {
+    return {
+      handled: true,
+      answer: intentDecision.clarification || phrases.homeClarify
+    };
+  }
+
+  if (!intentDecision.normalizedText) {
+    return {
+      handled: true,
+      answer: phrases.homeClarify
+    };
+  }
+
+  try {
+    const routedResult = await handleSmartHomeIntent(intentDecision.normalizedText);
+    if (routedResult.handled) {
+      console.log(`[home:${sessionId}] routed ${routedResult.answer || '(silent)'}`);
+      return routedResult;
+    }
+  } catch (error) {
+    console.error(`[home:${sessionId}] routed failed`, error);
+    return {
+      handled: true,
+      answer: phrases.homeError
+    };
+  }
+
+  return {
+    handled: true,
+    answer: phrases.homeClarify
+  };
 }
 
 async function askWithTimeout(text, timeoutMs) {
@@ -173,6 +240,7 @@ const phrases = {
   thinking: ru('%D0%94%D1%83%D0%BC%D0%B0%D1%8E. %D0%9E%D1%82%D0%B2%D0%B5%D1%82 %D0%BF%D1%80%D0%B8%D0%B4%D0%B5%D1%82 %D1%81 %D0%BA%D0%BE%D0%BC%D0%BF%D1%8C%D1%8E%D1%82%D0%B5%D1%80%D0%B0.'),
   providerBusy: ru('%D0%91%D0%B5%D1%81%D0%BF%D0%BB%D0%B0%D1%82%D0%BD%D0%B0%D1%8F %D0%BC%D0%BE%D0%B4%D0%B5%D0%BB%D1%8C %D1%81%D0%B5%D0%B9%D1%87%D0%B0%D1%81 %D0%BF%D0%B5%D1%80%D0%B5%D0%B3%D1%80%D1%83%D0%B6%D0%B5%D0%BD%D0%B0. %D0%9F%D0%BE%D0%B2%D1%82%D0%BE%D1%80%D0%B8 %D1%87%D0%B5%D1%80%D0%B5%D0%B7 %D0%BF%D0%BE%D0%BB%D0%BC%D0%B8%D0%BD%D1%83%D1%82%D1%8B.'),
   homeError: ru('%D0%9D%D0%B5 %D1%81%D0%BC%D0%BE%D0%B3%D0%BB%D0%B0 %D0%B2%D1%8B%D0%BF%D0%BE%D0%BB%D0%BD%D0%B8%D1%82%D1%8C %D0%BA%D0%BE%D0%BC%D0%B0%D0%BD%D0%B4%D1%83 %D1%83%D0%BC%D0%BD%D0%BE%D0%B3%D0%BE %D0%B4%D0%BE%D0%BC%D0%B0.'),
+  homeClarify: ru('%D0%A3%D1%82%D0%BE%D1%87%D0%BD%D0%B8 %D0%BA%D0%BE%D0%BC%D0%B0%D0%BD%D0%B4%D1%83: %D1%87%D1%82%D0%BE %D0%BD%D1%83%D0%B6%D0%BD%D0%BE %D1%81%D0%B4%D0%B5%D0%BB%D0%B0%D1%82%D1%8C %D0%BD%D0%B0 %D1%82%D0%B5%D0%BB%D0%B5%D0%B2%D0%B8%D0%B7%D0%BE%D1%80%D0%B5 %D0%B8%D0%BB%D0%B8 %D0%B3%D0%B4%D0%B5 %D0%B8%D1%81%D0%BA%D0%B0%D1%82%D1%8C.'),
   modelError: ru('%D0%9D%D0%B5 %D1%81%D0%BC%D0%BE%D0%B3%D0%BB%D0%B0 %D0%BF%D0%BE%D0%BB%D1%83%D1%87%D0%B8%D1%82%D1%8C %D0%BE%D1%82%D0%B2%D0%B5%D1%82 %D0%BE%D1%82 %D0%BC%D0%BE%D0%B4%D0%B5%D0%BB%D0%B8. %D0%9F%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C %D0%BA%D0%BB%D1%8E%D1%87, %D0%BA%D0%B2%D0%BE%D1%82%D1%83 %D0%B8%D0%BB%D0%B8 %D0%BF%D1%80%D0%BE%D0%B2%D0%B0%D0%B9%D0%B4%D0%B5%D1%80.'),
   serviceError: ru('%D0%AF %D0%BD%D0%B5 %D1%81%D0%BC%D0%BE%D0%B3%D0%BB%D0%B0 %D0%BF%D0%BE%D0%BB%D1%83%D1%87%D0%B8%D1%82%D1%8C %D0%BE%D1%82%D0%B2%D0%B5%D1%82. %D0%9F%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D1%8C %D0%BD%D0%B0%D1%81%D1%82%D1%80%D0%BE%D0%B9%D0%BA%D0%B8 %D1%81%D0%B5%D1%80%D0%B2%D0%B8%D1%81%D0%B0.')
 };

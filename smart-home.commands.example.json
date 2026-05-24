@@ -16,11 +16,12 @@
     },
     {
       "id": "android_home",
-      "name": "домой на приставке",
+      "name": "домой",
       "aliases": [
-        "нажми домой на приставке",
-        "главный экран приставки",
-        "домой на телевизоре"
+        "нажми домой",
+        "главный экран",
+        "домой на телевизоре",
+        "пульт домой"
       ],
       "service": "androidtv.adb_command",
       "target": {
@@ -29,15 +30,16 @@
       "data": {
         "command": "HOME"
       },
-      "successText": "Открываю главный экран приставки."
+      "successText": ""
     },
     {
       "id": "android_back",
-      "name": "назад на приставке",
+      "name": "назад",
       "aliases": [
-        "нажми назад на приставке",
-        "шаг назад на приставке",
-        "назад на телевизоре"
+        "нажми назад",
+        "шаг назад",
+        "назад на телевизоре",
+        "пульт назад"
       ],
       "service": "androidtv.adb_command",
       "target": {
@@ -46,7 +48,97 @@
       "data": {
         "command": "BACK"
       },
-      "successText": "Нажимаю назад."
+      "successText": ""
+    },
+    {
+      "id": "android_up",
+      "name": "вверх",
+      "aliases": [
+        "нажми вверх",
+        "курсор вверх",
+        "вверх на телевизоре",
+        "пульт вверх"
+      ],
+      "service": "androidtv.adb_command",
+      "target": {
+        "entity_id": "media_player.android_tv"
+      },
+      "data": {
+        "command": "UP"
+      },
+      "successText": ""
+    },
+    {
+      "id": "android_down",
+      "name": "вниз",
+      "aliases": [
+        "нажми вниз",
+        "курсор вниз",
+        "вниз на телевизоре",
+        "пульт вниз"
+      ],
+      "service": "androidtv.adb_command",
+      "target": {
+        "entity_id": "media_player.android_tv"
+      },
+      "data": {
+        "command": "DOWN"
+      },
+      "successText": ""
+    },
+    {
+      "id": "android_left",
+      "name": "влево",
+      "aliases": [
+        "нажми влево",
+        "курсор влево",
+        "влево на телевизоре",
+        "пульт влево"
+      ],
+      "service": "androidtv.adb_command",
+      "target": {
+        "entity_id": "media_player.android_tv"
+      },
+      "data": {
+        "command": "LEFT"
+      },
+      "successText": ""
+    },
+    {
+      "id": "android_right",
+      "name": "вправо",
+      "aliases": [
+        "нажми вправо",
+        "курсор вправо",
+        "вправо на телевизоре",
+        "пульт вправо"
+      ],
+      "service": "androidtv.adb_command",
+      "target": {
+        "entity_id": "media_player.android_tv"
+      },
+      "data": {
+        "command": "RIGHT"
+      },
+      "successText": ""
+    },
+    {
+      "id": "android_ok",
+      "name": "ок",
+      "aliases": [
+        "нажми ок",
+        "подтверди",
+        "выбери",
+        "пульт ок"
+      ],
+      "service": "androidtv.adb_command",
+      "target": {
+        "entity_id": "media_player.android_tv"
+      },
+      "data": {
+        "command": "CENTER"
+      },
+      "successText": ""
     },
     {
       "id": "open_youtube",
@@ -54,7 +146,7 @@
       "aliases": [
         "запусти ютуб",
         "открой youtube",
-        "включи ютуб на приставке"
+        "включи ютуб"
       ],
       "service": "androidtv.adb_command",
       "target": {
@@ -118,11 +210,11 @@
     },
     {
       "id": "tv_play_pause",
-      "name": "плей пауза на приставке",
+      "name": "плей пауза",
       "aliases": [
         "плей пауза на телевизоре",
-        "переключи паузу на приставке",
-        "продолжи или поставь на паузу приставку"
+        "переключи паузу",
+        "продолжи или поставь на паузу"
       ],
       "service": "androidtv.adb_command",
       "target": {
@@ -131,7 +223,7 @@
       "data": {
         "command": "KEYCODE_MEDIA_PLAY_PAUSE"
       },
-      "successText": "Переключаю воспроизведение."
+      "successText": ""
     }
   ]
 }

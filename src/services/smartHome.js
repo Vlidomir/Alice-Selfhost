@@ -17,7 +17,7 @@ export async function handleSmartHomeIntent(text) {
   await callHomeAssistant(command);
   return {
     handled: true,
-    answer: command.successText || ru('%D0%93%D0%BE%D1%82%D0%BE%D0%B2%D0%BE.')
+    answer: getCommandSuccessText(command)
   };
 }
 
@@ -34,6 +34,16 @@ export async function listSmartHomeCommands() {
   }));
 }
 
+export async function getSmartHomeCommandCatalog() {
+  const commands = await loadCommands();
+  return commands.map(command => ({
+    id: command.id,
+    name: command.name,
+    aliases: command.aliases || [],
+    patterns: command.patterns || []
+  }));
+}
+
 export async function runSmartHomeCommand(id) {
   const commands = await loadCommands();
   const command = commands.find(item => item.id === id);
@@ -42,7 +52,7 @@ export async function runSmartHomeCommand(id) {
   }
 
   await callHomeAssistant(command);
-  return command.successText || ru('%D0%93%D0%BE%D1%82%D0%BE%D0%B2%D0%BE.');
+  return getCommandSuccessText(command);
 }
 
 async function findCommand(text) {
@@ -118,6 +128,12 @@ async function callHomeAssistant(command) {
 
 function shouldFlattenEntityId(domain) {
   return domain === 'androidtv' || domain === 'media_player';
+}
+
+function getCommandSuccessText(command) {
+  return Object.hasOwn(command, 'successText')
+    ? String(command.successText ?? '')
+    : ru('%D0%93%D0%BE%D1%82%D0%BE%D0%B2%D0%BE.');
 }
 
 function tryMatchPattern(command, text) {
